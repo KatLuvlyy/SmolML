@@ -152,17 +152,41 @@ class Value:
     def backward(self):
         """
         Performs backpropagation to compute gradients in the computational graph.
-        Uses topological sort to process nodes in correct order.
+
+        Uses an ITERATIVE topological sort (post-order DFS via an explicit stack)
+        instead of recursion, so deep computation graphs no longer trigger
+        Python's RecursionError.
         """
         topo = []
         visited = set()
-        def build_topo(v):
-            if v not in visited:
-                visited.add(v)
-                for child in v._prev:
-                    build_topo(child)
-                topo.append(v)
-        build_topo(self)
+
+        # Each stack entry is (node, processed_flag).
+        # processed_flag=False  -> node not yet expanded
+        # processed_flag=True   -> all children already expanded; append to topo
+        stack = [(self, False)]
+
+        while stack:
+            node, processed = stack.pop()
+
+            if processed:
+                # Children have been fully processed — safe to append now.
+                topo.append(node)
+                continue
+
+            if node in visited:
+                continue
+
+            visited.add(node)
+
+            # Re-push this node so it is appended AFTER its children.
+            stack.append((node, True))
+
+            # Push children (they will be popped and processed first).
+            for child in node._prev:
+                if child not in visited:
+                    stack.append((child, False))
+
+        # Seed gradient on the output node and propagate in reverse topo order.
         self.grad = 1
         for v in reversed(topo):
             v._backward()
